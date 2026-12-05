@@ -468,16 +468,17 @@ describe('insync_upload_slots', () => {
     expect(slots[0]!.blobKey).toMatch(/^uploads\//);
     expect(slots[0]!.uploadUrl).toContain('sig=');
     expect(slots[1]!.curl).toContain("Content-Type: image/jpeg");
-    expect(out.next).toMatch(/front_blob_key/);
+    expect(out.maxBytes).toBe(10 * 1024 * 1024);
     expect(blob.calls).toEqual([]); // minting is local signing, no request
     expect(t.transport.calls).toEqual([]);
   });
 
   it('refuses clearly when the server has no blob store', async () => {
     const t = tool(happy, { allowedRoots: [root], store: null });
-    await expect(t.slotsRaw({ files: [{ filename: 'front.png' }] })).rejects.toThrow(
-      /no blob store.*front_path.*front_inline/,
-    );
+    await expect(t.slotsRaw({ files: [{ filename: 'front.png' }] })).rejects.toMatchObject({
+      message: expect.stringMatching(/no blob store/),
+      hint: expect.stringMatching(/front_path.*front_inline/),
+    });
   });
 
   it('refuses a slot for a type the portal will not take', async () => {

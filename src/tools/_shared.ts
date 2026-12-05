@@ -3,7 +3,7 @@
 // back as table fragments. Kept deliberately tiny — anything a single tool needs
 // lives beside that tool.
 
-import { toolAnnotations } from '@chrischall/mcp-utils';
+import { asArray, asRecord as recordOrUndefined, isRecord, toolAnnotations } from '@chrischall/mcp-utils';
 
 /**
  * The annotation every READ tool in this server shares: it reads the live
@@ -16,17 +16,12 @@ export const READ = toolAnnotations({ readOnly: true, destructive: false, openWo
 
 /** A value as a plain object, or `{}` — never an array, never null. */
 export function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return recordOrUndefined(value) ?? {};
 }
 
 /** A value as an array of plain objects, dropping anything that is not one. */
 export function asRecordArray(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (v): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v),
-  );
+  return asArray(value).filter(isRecord);
 }
 
 /** Whether two id-ish values name the same record, compared as strings. */

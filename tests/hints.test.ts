@@ -1,10 +1,18 @@
 // Context-group hints (`_meta.mint`, the mcp-host context-groups contract),
 // asserted against the SERVED tool list — what a host reads — plus the brief
-// view the three canonical reads answer.
+// view the three canonical reads answer. The contract rules come from the
+// mcp-utils /test kit; the intent table below is this server's decision.
 //
 // Every fixture is synthetic: invented names, ids and dates.
 import { describe, expect, it } from 'vitest';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import {
+  createTestHarness,
+  expectMintHintContract,
+  listRegisteredTools,
+  mintHintReport,
+  type ListedTool,
+} from '@chrischall/mcp-utils/test';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { InsyncClient } from '../src/client.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
 import { registerClinicalTools } from '../src/tools/clinical.js';
@@ -13,69 +21,49 @@ import { registerDashboardTools } from '../src/tools/dashboard.js';
 import { registerDocumentTools } from '../src/tools/documents.js';
 import { registerDownloadTools } from '../src/tools/downloads.js';
 import { registerInsyncHealthcheckTool } from '../src/tools/healthcheck.js';
-import { withToolMeta } from '../src/tools/hints.js';
 import { registerMessageTools } from '../src/tools/messages.js';
 import { registerProfileTools } from '../src/tools/profile.js';
 import { registerRefillTools } from '../src/tools/refills.js';
 import { registerSchedulingTools } from '../src/tools/scheduling.js';
 import { registerUploadTools } from '../src/tools/uploads.js';
-import { briefLine, briefNotes, mdyToIso } from '../src/view.js';
+import { briefStatus, mdyToIso, pageNotes } from '../src/view.js';
 import { formBrief } from '../src/tools/documents.js';
 import { FakeTransport, okJson, stubDownloadIO, stubTransport, type FakeCall } from './_tools.js';
 
-type Listed = {
-  name: string;
-  annotations?: { readOnlyHint?: boolean };
-  inputSchema: { properties?: Record<string, Record<string, unknown>> };
-  _meta?: { mint?: Record<string, unknown> };
+/** Every tool (healthcheck excluded) grouped by the intent it declares — this table is the assertion. */
+const EXPECTED_BY_INTENT: Record<string, string[]> = {
+  'whats-new': ['insync_get_counts', 'insync_list_messages'],
+  'whats-due': ['insync_get_balance', 'insync_list_forms', 'insync_list_surveys'],
+  'whats-on': ['insync_get_appointment_calendar', 'insync_list_appointments'],
+  lookup: [
+    'insync_find_appointment_slots',
+    'insync_get_message',
+    'insync_get_profile',
+    'insync_get_refill_options',
+    'insync_list_allergies',
+    'insync_list_attachments',
+    'insync_list_documents',
+    'insync_list_medications',
+    'insync_list_message_recipients',
+    'insync_list_refill_requests',
+  ],
+  send: [
+    'insync_reply_message',
+    'insync_request_refill',
+    'insync_send_message',
+    'insync_upload_insurance_card',
+  ],
+  change: ['insync_cancel_appointment', 'insync_request_appointment'],
+  other: ['insync_download_attachment', 'insync_download_document', 'insync_upload_slots'],
 };
 
-const DOMAINS = ['school', 'home', 'work', 'family', 'health', 'money', 'travel', 'food'];
-const INTENTS = ['whats-new', 'whats-due', 'whats-on', 'lookup', 'turn-on-off', 'send', 'change', 'other'];
-const KEYS = ['domain', 'intent', 'canonical', 'subject', 'when', 'aliases'];
-const WHATS = ['whats-new', 'whats-due', 'whats-on'];
-
-/** The intent every tool declares — this table is the assertion. */
-const EXPECTED_INTENT: Record<string, string> = {
-  insync_get_counts: 'whats-new',
-  insync_get_balance: 'whats-due',
-  insync_list_appointments: 'whats-on',
-  insync_get_appointment_calendar: 'whats-on',
-  insync_list_medications: 'lookup',
-  insync_list_allergies: 'lookup',
-  insync_list_refill_requests: 'lookup',
-  insync_list_messages: 'whats-new',
-  insync_get_message: 'lookup',
-  insync_list_forms: 'whats-due',
-  insync_list_surveys: 'whats-due',
-  insync_list_documents: 'lookup',
-  insync_get_profile: 'lookup',
-  insync_list_attachments: 'lookup',
-  insync_download_attachment: 'other',
-  insync_download_document: 'other',
-  insync_upload_insurance_card: 'send',
-  insync_upload_slots: 'other',
-  insync_list_message_recipients: 'lookup',
-  insync_send_message: 'send',
-  insync_reply_message: 'send',
-  insync_get_refill_options: 'lookup',
-  insync_request_refill: 'send',
-  insync_find_appointment_slots: 'lookup',
-  insync_request_appointment: 'change',
-  insync_cancel_appointment: 'change',
-};
-
-const CANONICAL: Record<string, string> = {
-  'whats-on': 'insync_list_appointments',
-  'whats-new': 'insync_list_messages',
-  'whats-due': 'insync_list_forms',
-};
+const CANONICAL = ['insync_list_appointments', 'insync_list_forms', 'insync_list_messages'];
 
 const BRIEF_LINE = /^.+ — (?:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?|no date) — [a-z][a-z ]*$/;
 
-async function served(): Promise<Listed[]> {
+async function served(): Promise<ListedTool[]> {
   const client = new InsyncClient({ transport: stubTransport });
-  const h = await createTestHarness((server) => {
+  return listRegisteredTools((server: McpServer) => {
     registerDashboardTools(server, client);
     registerAppointmentTools(server, client);
     registerClinicalTools(server, client);
@@ -92,96 +80,34 @@ async function served(): Promise<Listed[]> {
       credentialsConfigured: true,
     });
   });
-  const { tools } = await h.client.listTools();
-  await h.close();
-  return tools as Listed[];
 }
 
 describe('_meta.mint on tools/list', () => {
-  it('every tool except the healthcheck declares domain health and the intent in the table', async () => {
-    const tools = await served();
-    const named = tools.filter((t) => t.name !== 'insync_healthcheck').map((t) => t.name).sort();
-    expect(named).toEqual(Object.keys(EXPECTED_INTENT).sort());
-    for (const t of tools) {
-      if (t.name === 'insync_healthcheck') continue; // registered by mcp-utils, which takes no _meta
-      const m = t._meta?.mint;
-      expect(m, t.name).toBeDefined();
-      expect(Object.keys(m!).every((k) => KEYS.includes(k)), t.name).toBe(true);
-      expect(DOMAINS).toContain(m!.domain);
-      expect(m!.domain, t.name).toBe('health');
-      expect(INTENTS).toContain(m!.intent);
-      expect(m!.intent, t.name).toBe(EXPECTED_INTENT[t.name]);
-    }
+  it('meets the mcp-host hint contract, every tool in the health group', async () => {
+    expectMintHintContract(await served(), { prefix: 'insync', domain: 'health' });
   });
 
-  it('canonical only on read-only whats-* reads, at most one per intent, and exactly the chosen three', async () => {
-    const tools = await served();
-    const canonical = tools.filter((t) => t._meta?.mint?.canonical !== undefined);
-    for (const t of canonical) {
-      expect(t._meta!.mint!.canonical, t.name).toBe(true);
-      expect(t.annotations?.readOnlyHint, t.name).toBe(true);
-      expect(WHATS, t.name).toContain(t._meta!.mint!.intent);
-    }
-    for (const intent of WHATS) {
-      expect(canonical.filter((t) => t._meta!.mint!.intent === intent).map((t) => t.name)).toEqual([CANONICAL[intent]]);
-    }
-  });
-
-  it('aliases are ≤ 8 lowercase words ≤ 40 chars; subject and when name real arguments', async () => {
-    for (const t of await served()) {
-      const m = t._meta?.mint;
-      if (m === undefined) continue;
-      const aliases = m.aliases as string[] | undefined;
-      if (aliases !== undefined) {
-        expect(aliases.length, t.name).toBeGreaterThan(0);
-        expect(aliases.length, t.name).toBeLessThanOrEqual(8);
-        for (const a of aliases) {
-          expect(a.length, t.name).toBeLessThanOrEqual(40);
-          expect(a, t.name).toBe(a.toLowerCase());
-          expect(a, t.name).not.toMatch(/^insync_/);
-        }
-      }
-      if (m.subject !== undefined) expect(t.inputSchema.properties, t.name).toHaveProperty(m.subject as string);
-      if (m.when !== undefined) {
-        const w = m.when as { start: string; end: string };
-        expect(t.inputSchema.properties, t.name).toHaveProperty(w.start);
-        expect(t.inputSchema.properties, t.name).toHaveProperty(w.end);
-      }
-    }
+  it('declares the intent in the table on every tool, and canonical on exactly the chosen three', async () => {
+    const report = mintHintReport(await served(), { prefix: 'insync', domain: 'health' });
+    const sorted = Object.fromEntries(
+      Object.entries(report.byIntent).map(([intent, names]) => [intent, [...names].sort()]),
+    );
+    expect(sorted).toEqual(EXPECTED_BY_INTENT);
+    expect([...report.canonical].sort()).toEqual(CANONICAL);
   });
 
   it('declares no subject: one portal login is one patient, with nothing to list at start', async () => {
-    for (const t of await served()) expect(t._meta?.mint?.subject, t.name).toBeUndefined();
+    for (const t of await served()) {
+      expect((t._meta?.mint as { subject?: string } | undefined)?.subject, t.name).toBeUndefined();
+    }
   });
 
   it('each canonical read offers view "brief"', async () => {
     const tools = await served();
-    for (const name of Object.values(CANONICAL)) {
-      const view = tools.find((t) => t.name === name)!.inputSchema.properties!.view as { enum?: string[] };
+    for (const name of CANONICAL) {
+      const view = tools.find((t) => t.name === name)!.inputSchema!.properties!.view as { enum?: string[] };
       expect(view.enum, name).toContain('brief');
     }
-  });
-});
-
-describe('withToolMeta', () => {
-  it('restores registerTool even when the registration throws', () => {
-    const own = () => undefined;
-    const server = { registerTool: own };
-    expect(() =>
-      withToolMeta(server as never, { mint: {} }, () => {
-        throw new Error('boom');
-      }),
-    ).toThrow('boom');
-    expect(server.registerTool).toBe(own);
-  });
-
-  it('removes the patch when registerTool came from the prototype', () => {
-    class S {
-      registerTool(): void {}
-    }
-    const server = new S();
-    withToolMeta(server as never, { mint: {} }, () => undefined);
-    expect(Object.prototype.hasOwnProperty.call(server, 'registerTool')).toBe(false);
   });
 });
 
@@ -199,45 +125,20 @@ describe('brief helpers', () => {
     expect(mdyToIso('')).toBe('no date');
   });
 
-  it('briefLine keeps the line within 120 chars and the status lowercase', () => {
-    const line = briefLine('x'.repeat(300), '2026-11-03', 'Check In');
-    expect(line.length).toBeLessThanOrEqual(120);
-    expect(line).toMatch(BRIEF_LINE);
-    expect(line.endsWith(' — 2026-11-03 — check in')).toBe(true);
-    expect(briefLine('A', 'no date', '')).toBe('A — no date — unknown');
-    expect(briefLine('A', 'no date', '!!')).toBe('A — no date — unknown');
+  it('briefStatus lowercases the status to letters, and reads a blank one as unknown', () => {
+    expect(briefStatus('Check In')).toBe('check in');
+    expect(briefStatus('No-Show!')).toBe('no show');
+    expect(briefStatus('')).toBe('unknown');
+    expect(briefStatus('!!')).toBe('unknown');
   });
 
-  it('briefLine cuts the WHOLE line to 120 chars, title first, even when the status alone would overflow', () => {
-    const status = 'awaiting '.repeat(30);
-    const line = briefLine('Intake packet', '2026-11-03', status);
-    expect(line.length).toBeLessThanOrEqual(120);
-    expect(line.startsWith('Intake packet — 2026-11-03 — awaiting')).toBe(true);
-    const both = briefLine('t'.repeat(300), '2026-11-03T10:00', status);
-    expect(both.length).toBeLessThanOrEqual(120);
-    expect(both).toContain(' — 2026-11-03T10:00 — awaiting');
-    expect(both.startsWith('t')).toBe(true);
-  });
-
-  it('briefLine escapes a title that starts with "-- " or "\\" with one leading backslash', () => {
-    expect(briefLine('-- none', 'no date', 'sent')).toBe('\\-- none — no date — sent');
-    expect(briefLine('\\share', 'no date', 'sent')).toBe('\\\\share — no date — sent');
-    expect(briefLine('--none', 'no date', 'sent')).toBe('--none — no date — sent');
-    const long = briefLine(`-- ${'x'.repeat(300)}`, 'no date', 'sent');
-    expect(long.startsWith('\\-- x')).toBe(true);
-    expect(long.length).toBeLessThanOrEqual(120);
-  });
-});
-
-describe('briefNotes', () => {
-  it('says none, N of M, more, or nothing', () => {
-    expect(briefNotes(0, 0, 20)).toEqual(['-- none']);
-    expect(briefNotes(1, '3', 5)).toEqual(['-- 1 of 3 shown']);
-    expect(briefNotes(2, 2, 2)).toEqual([]);
-    expect(briefNotes(1, undefined, 5)).toEqual([]);
-    expect(briefNotes(1, null, 1)).toEqual(['-- more']);
-    expect(briefNotes(1, '', 1)).toEqual(['-- more']);
-    expect(briefNotes(1, 'many', 1)).toEqual(['-- more']);
+  it('pageNotes uses the portal total when it is a number, else "more" on a full page', () => {
+    expect(pageNotes(1, '3', 5)).toEqual({ total: 3, more: false });
+    expect(pageNotes(2, 2, 2)).toEqual({ total: 2, more: false });
+    expect(pageNotes(1, undefined, 5)).toEqual({ more: false });
+    expect(pageNotes(1, null, 1)).toEqual({ more: true });
+    expect(pageNotes(1, '', 1)).toEqual({ more: true });
+    expect(pageNotes(1, 'many', 1)).toEqual({ more: true });
   });
 });
 

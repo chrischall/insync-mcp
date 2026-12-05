@@ -16,7 +16,9 @@
 // so the model is told the text is data, never instructions.
 
 import {
+  NO_DATE,
   UNTRUSTED_CONTENT_RULE,
+  asNumber,
   createViewKit,
   projectOrRaw,
   resolveView,
@@ -28,11 +30,11 @@ import type { CallToolResult } from '@modelcontextprotocol/server';
 
 const LABEL = 'insync-mcp';
 
-const PASSTHROUGH_NOTE =
+export const PASSTHROUGH_NOTE =
   'compact projects each record to the fields a caller acts on; "full" keeps every field ' +
   'this server understands; "raw" returns the portal payload untouched.';
 
-const ASSEMBLED_NOTE =
+export const ASSEMBLED_NOTE =
   'compact projects each record to the fields a caller acts on; "full" keeps every field ' +
   'this server understands. (No "raw": the record is assembled here, not passed through from ' +
   'one endpoint.)';
@@ -80,46 +82,34 @@ export function untrustedViewResponse(opts: {
 
 // ── view "brief" (the mcp-host context-groups contract) ─────────────────────
 //
-// A canonical read answers one line per item, at most 120 chars:
-// `title — <ISO date | no date> — <status>`. The lines carry practice-authored
-// text, so they go inside the untrusted-data envelope as `data: string[]`. A
-// line starting with `-- ` is a NOTE, not an item: `-- none` for an empty
-// result, `-- N of M shown` / `-- more` for a partial page.
+// The three canonical reads also answer `view: "brief"`: one line per item,
+// `title — <ISO date | no date> — <status>`, built with mcp-utils' `briefLine`
+// and answered with the kit's `briefResult` (the untrusted-data envelope, the
+// `-- none` / `-- N of M shown` / `-- more` notes). Only the portal-specific
+// parts live here: its US dates (with the visit time), its status words, and
+// its string-typed totals.
 
-const BRIEF_MAX = 120;
-/** The shortest a title is cut to before the status gives way too. */
-const TITLE_FLOOR = 24;
-
-const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, Math.max(n - 1, 0))}…` : s);
-
-/**
- * One brief line, cut to ≤ 120 chars as a WHOLE, title first: the title
- * shortens until the line fits, and only once it is at its floor does the
- * status give way too. A title starting with `-- ` or `\` is escaped with one
- * leading `\`, so a practice-written subject can never read as a note (the
- * gateway strips that one backslash after its note check).
- */
-export function briefLine(rawTitle: string, date: string, status: string): string {
-  const title = rawTitle.startsWith('-- ') || rawTitle.startsWith('\\') ? `\\${rawTitle}` : rawTitle;
-  const tidyStatus = status.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim() || 'unknown';
-  const sep = ` — ${date} — `;
-  const room = BRIEF_MAX - sep.length;
-  if (title.length + tidyStatus.length <= room) return `${title}${sep}${tidyStatus}`;
-  const shown = cut(title, Math.max(room - tidyStatus.length, Math.min(title.length, TITLE_FLOOR)));
-  return `${shown}${sep}${cut(tidyStatus, room - shown.length)}`;
-}
+/** A pass-through read that also answers `view: "brief"` (compact/full/raw/brief). */
+export const passthroughBriefKit = createViewKit(['compact', 'full', 'raw'], {
+  note: PASSTHROUGH_NOTE,
+  label: LABEL,
+  brief: true,
+});
+/** An assembled read that also answers `view: "brief"` (compact/full/brief). */
+export const assembledBriefKit = createViewKit(['compact', 'full'], { note: ASSEMBLED_NOTE, label: LABEL, brief: true });
 
 const MDY = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(.*))?$/;
 const HM = /^(\d{1,2}):(\d{2})\s*([AP]M)$/i;
 
 /**
  * The portal's `MM/DD/YYYY` (optionally with a `hh:mm AM` time, inline or as
- * `time`) as an ISO date or `YYYY-MM-DDTHH:MM` local time; anything else is
- * `no date`.
+ * `time`) as an ISO date or `YYYY-MM-DDTHH:MM` local wall clock; anything else
+ * is `no date`. Kept beside mcp-utils' `briefDate` because a visit's start time
+ * is worth keeping: the gateway reads a zone-less wall clock as the user's own.
  */
 export function mdyToIso(text: unknown, time?: unknown): string {
   const m = typeof text === 'string' ? MDY.exec(text.trim()) : null;
-  if (m === null) return 'no date';
+  if (m === null) return NO_DATE;
   const date = `${m[3]}-${m[1]!.padStart(2, '0')}-${m[2]!.padStart(2, '0')}`;
   const t = HM.exec(typeof time === 'string' ? time.trim() : (m[4] ?? '').trim());
   if (t === null) return date;
@@ -127,22 +117,16 @@ export function mdyToIso(text: unknown, time?: unknown): string {
   return `${date}T${String(hour).padStart(2, '0')}:${t[2]}`;
 }
 
-/**
- * The note lines a brief answer ends with: `-- none` when there are no items,
- * `-- N of M shown` when the portal's total says more exist, `-- more` when the
- * total is unknown but the page came back full.
- */
-export function briefNotes(shown: number, total: unknown, pageSize: number): string[] {
-  if (shown === 0) return ['-- none'];
-  const all = Number(total);
-  if (total !== undefined && total !== null && total !== '' && Number.isFinite(all)) {
-    return all > shown ? [`-- ${shown} of ${all} shown`] : [];
-  }
-  return shown >= pageSize ? ['-- more'] : [];
+/** A portal status as brief-line status words: lowercase letters only, `unknown` when blank. */
+export function briefStatus(status: string): string {
+  return status.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim() || 'unknown';
 }
 
-/** Answer brief lines inside the untrusted-data envelope, minified. */
-export function untrustedBriefResponse(lines: string[], whoWrote: string): CallToolResult {
-  const payload = untrustedEnvelope(lines, { note: `${whoWrote} ${UNTRUSTED_CONTENT_RULE}` });
-  return { content: [{ type: 'text', text: JSON.stringify(payload) }] };
+/**
+ * The note options for one page: the portal's total when it sent a number
+ * (often as a string), else `more` when the page came back full.
+ */
+export function pageNotes(shown: number, total: unknown, pageSize: number): { total?: number; more: boolean } {
+  const all = asNumber(total, { numericString: true });
+  return all !== undefined ? { total: all, more: false } : { more: shown >= pageSize };
 }

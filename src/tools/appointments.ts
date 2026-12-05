@@ -1,33 +1,35 @@
 import { z } from 'zod';
-import { IsoDate, todayIso } from '@chrischall/mcp-utils';
+import { IsoDate, asString, briefLine, todayIso } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { InsyncClient } from '../client.js';
 import { READ, asRecord, asRecordArray, tidy } from './_shared.js';
 import { healthMeta } from './hints.js';
 import {
-  PASSTHROUGH_VIEWS,
-  briefLine,
-  briefNotes,
+  PASSTHROUGH_NOTE,
+  briefStatus,
   mdyToIso,
-  untrustedBriefResponse,
+  pageNotes,
+  passthroughBriefKit,
   viewArg,
   viewResponse,
 } from '../view.js';
-
-const LIST_VIEWS = [...PASSTHROUGH_VIEWS, 'brief'] as const;
 
 /**
  * One visit as `<type> with <provider> at <facility> — <ISO start> — <status>`,
  * at most 120 characters.
  */
 export function appointmentBrief(a: Record<string, unknown>): string {
-  const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+  const text = (v: unknown): string | undefined => asString(v, { trim: true });
   const parts = [text(a.VisitType) ?? 'Appointment'];
   const provider = text(a.Provider);
   if (provider !== undefined) parts.push(`with ${provider}`);
   const facility = text(a.FacilityName);
   if (facility !== undefined) parts.push(`at ${facility}`);
-  return briefLine(parts.join(' '), mdyToIso(a.VisitDate, a.StartTime), text(a.VisitStatus) ?? 'scheduled');
+  return briefLine({
+    title: parts.join(' '),
+    date: mdyToIso(a.VisitDate, a.StartTime),
+    status: briefStatus(text(a.VisitStatus) ?? 'scheduled'),
+  });
 }
 
 /** ISO `YYYY-MM-DD` → the portal's `MM/DD/YYYY`. The schema has already validated it as a real calendar date. */
@@ -69,23 +71,20 @@ export function registerAppointmentTools(server: McpServer, client: InsyncClient
           .max(100)
           .default(20)
           .describe('Appointments per page (1–100). Default 20.'),
-        view: z
-          .enum(LIST_VIEWS)
-          .optional()
-          .describe(
-            'compact (default) projects each record to the fields a caller acts on; "full" keeps every ' +
-              'field this server understands; "raw" returns the portal payload untouched; "brief" returns ' +
-              'one line per visit: <type> with <provider> at <facility> — <ISO start> — <status>.',
-          ),
+        view: passthroughBriefKit.viewArg(
+          `${PASSTHROUGH_NOTE} A "brief" line reads <type> with <provider> at <facility> — <ISO start> — <status>.`,
+        ),
       }),
     },
     async ({ when, page, page_size, view }) => {
       const raw = await client.listAppointments(when, { pageSize: page_size, currentPage: page });
-      if (view === 'brief') {
+      if (passthroughBriefKit.isBrief(view)) {
         const current = asRecord(asRecord(raw).currentAppointment);
         const visits = asRecordArray(current.Appointment);
-        const lines = [...visits.map(appointmentBrief), ...briefNotes(visits.length, current.TotalRows, page_size)];
-        return untrustedBriefResponse(lines, 'Visit types, provider and facility names are written by your practice.');
+        return passthroughBriefKit.briefResult(visits.map(appointmentBrief), {
+          ...pageNotes(visits.length, current.TotalRows, page_size),
+          whoWrote: 'Visit types, provider and facility names are written by your practice.',
+        });
       }
       return viewResponse(view, raw, (data) => {
         const current = asRecord(asRecord(data).currentAppointment);

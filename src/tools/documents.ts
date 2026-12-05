@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NO_DATE, asString, briefLine } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { parse } from 'node-html-parser';
 import type { InsyncClient } from '../client.js';
@@ -8,10 +9,9 @@ import {
   ASSEMBLED_VIEWS,
   PASSTHROUGH_VIEWS,
   assembledViewArg,
-  briefLine,
-  briefNotes,
+  briefStatus,
   mdyToIso,
-  untrustedBriefResponse,
+  passthroughBriefKit,
   untrustedViewResponse,
   viewArg,
   viewResponse,
@@ -40,20 +40,18 @@ export function sanitizeFormRecord(record: Record<string, unknown>): Record<stri
   return out;
 }
 
-const FORM_VIEWS = [...PASSTHROUGH_VIEWS, 'brief'] as const;
-
 /**
  * One form as `<name> — <ISO date> — <to complete | status>`: a "Sent" form is
  * waiting on the patient, dated when it was sent; any other is dated by when it
  * was last handed back.
  */
 export function formBrief(f: Record<string, unknown>): string {
-  const name = typeof f.FormName === 'string' && f.FormName.trim() !== '' ? f.FormName.trim() : 'Form';
+  const name = asString(f.FormName, { trim: true }) ?? 'Form';
   const pending = f.Status === 'Sent';
-  const firstDate = (keys: string[]) =>
-    keys.map((k) => mdyToIso(f[k])).find((d) => d !== 'no date') ?? 'no date';
+  const firstDate = (keys: string[]) => keys.map((k) => mdyToIso(f[k])).find((d) => d !== NO_DATE) ?? NO_DATE;
   const date = pending ? firstDate(['SentOn']) : firstDate(['LastSubmittedOn', 'ReceivedOn', 'SentOn']);
-  return briefLine(name, date, pending ? 'to complete' : typeof f.Status === 'string' ? f.Status : '');
+  const status = pending ? 'to complete' : typeof f.Status === 'string' ? f.Status : '';
+  return briefLine({ title: name, date, status: briefStatus(status) });
 }
 
 /**
@@ -92,23 +90,21 @@ export function registerDocumentTools(server: McpServer, client: InsyncClient): 
           .enum(['pending', 'all'])
           .default('pending')
           .describe('"pending" = awaiting the patient (Status "Sent"); "all" = every form. Default pending.'),
-        view: z
-          .enum(FORM_VIEWS)
-          .optional()
-          .describe(
-            'compact (default) projects each form to name, status and dates; "full" and "raw" return every ' +
-              'OTHER field the portal sends for a form — never its embedded credentials or markup; "brief" ' +
-              'returns one line per form: <name> — <ISO date> — <to complete | status>.',
-          ),
+        view: passthroughBriefKit.viewArg(
+          'compact projects each form to name, status and dates; "full" and "raw" return every OTHER field ' +
+            'the portal sends for a form — never its embedded credentials or markup. A "brief" line reads ' +
+            '<name> — <ISO date> — <to complete | status>.',
+        ),
       }),
     },
     async ({ status, view }) => {
       const raw = await client.listForms();
       const all = asRecordArray(asRecord(raw).PatientFormcollection).map(sanitizeFormRecord);
       const forms = status === 'pending' ? all.filter((f) => f.Status === 'Sent') : all;
-      if (view === 'brief') {
-        const lines = [...forms.map(formBrief), ...briefNotes(forms.length, forms.length, forms.length)];
-        return untrustedBriefResponse(lines, 'Form names are written by your practice.');
+      if (passthroughBriefKit.isBrief(view)) {
+        return passthroughBriefKit.briefResult(forms.map(formBrief), {
+          whoWrote: 'Form names are written by your practice.',
+        });
       }
       return untrustedViewResponse({
         view,
