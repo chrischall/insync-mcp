@@ -22,17 +22,16 @@ import {
   type S3Config,
 } from './transport.js';
 
-/**
- * The whole fetchproxy fleet shares this concentrator port — the ContextMint
- * Bridge extension dials this one port and servers host/peer-elect on it.
- */
-export const DEFAULT_PORT = 37_149;
-
 export interface FetchproxyTransportOptions {
   /** Practice subdomain, from INSYNC_PORTAL (e.g. `pfbhintouch`). */
   subdomain: string;
   version: string;
-  port?: number;
+  /**
+   * INSYNC_WS_PORT, when set. Left undefined otherwise, so @fetchproxy/server
+   * applies its own `FETCHPROXY_WS_PORT ?? 37149` default (the fleet
+   * concentrator port the ContextMint Bridge extension dials).
+   */
+  port?: number | undefined;
   /** Injectable for tests; the real factory otherwise. */
   createInner?: typeof createFetchproxyTransport<InnerTransport>;
 }
@@ -44,7 +43,7 @@ export class FetchproxyTransport implements InsyncTransport {
     /* v8 ignore next */
     const factory = opts.createInner ?? createFetchproxyTransport;
     this.inner = factory({
-      port: opts.port ?? DEFAULT_PORT,
+      port: opts.port,
       serverName: 'insync-mcp',
       version: opts.version,
       logListening: true,
