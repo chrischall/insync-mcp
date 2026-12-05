@@ -7,7 +7,7 @@ import type { BinaryFetchResult, FetchResult } from '../src/transport.js';
 import type { DeliverArgs, DownloadIO, DownloadOutcome } from '../src/download-io.js';
 import { DeliveryLadderIO, NodeDownloadIO } from '../src/download-io.js';
 import { registerDownloadTools, splitAttachmentName } from '../src/tools/downloads.js';
-import { BLOB_BASE, FakeTransport, type FakeCall, type Handler, fakeBlobStore, textOf } from './_tools.js';
+import { BLOB_BASE, FakeTransport, type FakeCall, type Handler, type ToolResult, fakeBlobStore, textOf } from './_tools.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -174,9 +174,7 @@ describe('insync_download_attachment', () => {
       binaryResponder: () => okBin('PDFBYTES', 'application/pdf'),
       io: new DeliveryLadderIO({ store: blob.store }),
     });
-    const res = (await handlers.get('insync_download_attachment')!({ master_id: '9001', index: 0 })) as {
-      content: unknown[];
-    };
+    const res = (await handlers.get('insync_download_attachment')!({ master_id: '9001', index: 0 })) as ToolResult;
     const out = JSON.parse(textOf(res));
     expect(out.saved_to).toBeUndefined();
     expect(out.delivered_via).toBe('link');
@@ -193,9 +191,7 @@ describe('insync_download_attachment', () => {
       binaryResponder: () => okBin('PDFBYTES', 'application/pdf'),
       io: new DeliveryLadderIO({ store: blob.store, inlineMaxBytes: 4 }),
     });
-    const res = (await handlers.get('insync_download_attachment')!({ master_id: '9001', index: 0 })) as {
-      content: unknown[];
-    };
+    const res = (await handlers.get('insync_download_attachment')!({ master_id: '9001', index: 0 })) as ToolResult;
     const out = JSON.parse(textOf(res));
     expect(out.delivered_via).toBe('link');
     expect(out.url.startsWith(`${BLOB_BASE}/`)).toBe(true);

@@ -11,6 +11,7 @@ import type {
   RequestOptions,
   S3Config,
 } from '../src/transport.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import type { DownloadIO } from '../src/download-io.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
 import { registerClinicalTools } from '../src/tools/clinical.js';
@@ -85,7 +86,7 @@ export type Handler = (args: Record<string, unknown>, ctx?: unknown) => Promise<
 
 /** Register a tool module and return its handlers keyed by tool name. */
 export function capture(
-  register: (server: unknown, client: InsyncClient) => void,
+  register: (server: McpServer, client: InsyncClient) => void,
   responder: (call: FakeCall) => FetchResult,
 ): { handlers: Map<string, Handler>; transport: FakeTransport; client: InsyncClient } {
   const handlers = new Map<string, Handler>();
@@ -94,7 +95,7 @@ export function capture(
   };
   const transport = new FakeTransport(responder);
   const client = new InsyncClient({ transport });
-  register(server, client);
+  register(server as unknown as McpServer, client);
   return { handlers, transport, client };
 }
 
