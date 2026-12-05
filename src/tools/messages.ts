@@ -1,22 +1,21 @@
 import { z } from 'zod';
-import { stripUrlishKeys, untrustedResult } from '@chrischall/mcp-utils';
+import { asString, briefLine, stripUrlishKeys, untrustedResult } from '@chrischall/mcp-utils';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { InsyncClient, MessageFolder } from '../client.js';
 import { READ, asRecord, asRecordArray, tidy } from './_shared.js';
 import { BODY_FORMATS, readMessageBody } from './_body.js';
 import {
+  ASSEMBLED_NOTE,
   ASSEMBLED_VIEWS,
+  assembledBriefKit,
   assembledViewArg,
-  briefLine,
-  briefNotes,
+  briefStatus,
   mdyToIso,
-  untrustedBriefResponse,
+  pageNotes,
   untrustedViewResponse,
 } from '../view.js';
 import { healthMeta } from './hints.js';
 import { WRITE } from './_writes.js';
-
-const LIST_VIEWS = [...ASSEMBLED_VIEWS, 'brief'] as const;
 
 const WROTE_SUBJECTS = 'Message subjects and senders are written by your practice.';
 const WROTE_BODY = 'This message was written by your practice.';
@@ -26,11 +25,11 @@ const WROTE_BODY = 'This message was written by your practice.';
  * date> — <folder>`, at most 120 characters.
  */
 export function messageBrief(row: Record<string, unknown>, folder: string): string {
-  const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+  const text = (v: unknown): string | undefined => asString(v, { trim: true });
   const subject = text(row.TaskSubject) ?? 'Message';
   const party = row.IsFromPatient === true ? text(row.ToGroupName) : text(row.GroupName);
   const title = party === undefined ? subject : `${subject} (${row.IsFromPatient === true ? 'to' : 'from'} ${party})`;
-  return briefLine(title, mdyToIso(row.ReminderDateText), folder);
+  return briefLine({ title, date: mdyToIso(row.ReminderDateText), status: briefStatus(folder) });
 }
 
 /** One message-list row reduced to the fields a caller acts on. */
@@ -80,14 +79,9 @@ export function registerMessageTools(server: McpServer, client: InsyncClient): v
           .max(100)
           .default(25)
           .describe('Messages per page (1–100). Default 25.'),
-        view: z
-          .enum(LIST_VIEWS)
-          .optional()
-          .describe(
-            'compact (default) projects each record to the fields a caller acts on; "full" keeps every ' +
-              'field this server understands; "brief" returns one line per message: <subject> (from ' +
-              '<sender>) — <ISO date> — <folder>. (No "raw": the record is assembled here.)',
-          ),
+        view: assembledBriefKit.viewArg(
+          `${ASSEMBLED_NOTE} A "brief" line reads <subject> (from <sender>) — <ISO date> — <folder>.`,
+        ),
       }),
     },
     async ({ folder, search, has_attachment, archived, page, page_size, view }) => {
@@ -99,13 +93,12 @@ export function registerMessageTools(server: McpServer, client: InsyncClient): v
         start: (page - 1) * page_size,
         length: page_size,
       });
-      if (view === 'brief') {
+      if (assembledBriefKit.isBrief(view)) {
         const rows = asRecordArray(asRecord(raw).data);
-        const lines = [
-          ...rows.map((r) => messageBrief(r, folder)),
-          ...briefNotes(rows.length, asRecord(raw).recordsTotal, page_size),
-        ];
-        return untrustedBriefResponse(lines, WROTE_SUBJECTS);
+        return assembledBriefKit.briefResult(
+          rows.map((r) => messageBrief(r, folder)),
+          { ...pageNotes(rows.length, asRecord(raw).recordsTotal, page_size), whoWrote: WROTE_SUBJECTS },
+        );
       }
       return untrustedViewResponse({
         view,

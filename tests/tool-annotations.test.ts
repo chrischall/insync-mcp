@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIRM_FLOW_SENTENCE, CONFIRM_INJECTION_RULE } from '@chrischall/mcp-utils';
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import { annotationProblems, listRegisteredTools } from '@chrischall/mcp-utils/test';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { InsyncClient } from '../src/client.js';
 import type { FetchResult, InsyncTransport } from '../src/transport.js';
 import { registerAppointmentTools } from '../src/tools/appointments.js';
@@ -33,7 +34,7 @@ const stubTransport: InsyncTransport = {
 
 async function servedTools() {
   const client = new InsyncClient({ transport: stubTransport });
-  const h = await createTestHarness((server) => {
+  return listRegisteredTools((server: McpServer) => {
     registerDashboardTools(server, client);
     registerAppointmentTools(server, client);
     registerClinicalTools(server, client);
@@ -50,9 +51,6 @@ async function servedTools() {
       credentialsConfigured: true,
     });
   });
-  const { tools } = await h.client.listTools();
-  await h.close();
-  return tools;
 }
 
 describe('tool annotations', () => {
@@ -60,25 +58,11 @@ describe('tool annotations', () => {
     expect(await servedTools()).toHaveLength(27);
   });
 
-  it('marks every tool open-world', async () => {
-    const notOpen = (await servedTools())
-      .filter((t) => t.annotations?.openWorldHint !== true)
-      .map((t) => t.name);
-    expect(notOpen).toEqual([]);
+  it('meets the fleet annotation rules (boolean hints, open-world, no destructive read)', async () => {
+    expect(annotationProblems(await servedTools())).toEqual([]);
   });
 
-  it('sets a BOOLEAN destructiveHint on every tool this server defines', async () => {
-    // insync_healthcheck is the fleet-standard tool from @chrischall/mcp-utils;
-    // it is read-only and does not declare destructiveHint, and this server does
-    // not own its annotations. Every tool THIS repo registers states it.
-    const bad = (await servedTools())
-      .filter((t) => t.name !== 'insync_healthcheck')
-      .filter((t) => typeof t.annotations?.destructiveHint !== 'boolean')
-      .map((t) => t.name);
-    expect(bad).toEqual([]);
-  });
-
-  it('marks every read tool read-only and never read-and-destructive', async () => {
+  it('marks exactly the writes non-read-only, each destructive', async () => {
     const tools = await servedTools();
     // The writes: insync_get_message (opening an unread message marks it read,
     // which the practice sees and cannot be undone) and the six confirm-gated
@@ -98,10 +82,6 @@ describe('tool annotations', () => {
       ['insync_upload_insurance_card', true],
     ]);
 
-    const contradictory = tools
-      .filter((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === true)
-      .map((t) => t.name);
-    expect(contradictory).toEqual([]);
   });
 
   it('states the confirm flow exactly once, plus the injection rule, on every gated write', async () => {

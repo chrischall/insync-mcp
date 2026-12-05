@@ -15,7 +15,7 @@ import type { InsyncClient } from '../client.js';
 import { inputValue, selectOptions } from '../forms.js';
 import { READ } from './_shared.js';
 import { WRITE, compactResult, sendOnce, writeDescription } from './_writes.js';
-import { healthMeta, withToolMeta } from './hints.js';
+import { healthMeta } from './hints.js';
 
 export interface RefillOptions {
   practice: string | undefined;
@@ -79,112 +79,111 @@ export function registerRefillTools(server: McpServer, client: InsyncClient): vo
     async () => compactResult(parseRefillOptions(await client.getRefillForm())),
   );
 
-  withToolMeta(server, healthMeta('send', { aliases: ['refill', 'prescription refill', 'refill my meds'] }), () =>
-    registerWrite(
-      server,
-      defineWrite({
-        name: 'insync_request_refill',
-        description: writeDescription(
-          'Request a refill of one or more current medications from your practice (ids from ' +
-            'insync_get_refill_options). The practice receives the request; this server cannot ' +
-            'withdraw it. Check the result with insync_list_refill_requests.',
+  registerWrite(
+    server,
+    defineWrite({
+      name: 'insync_request_refill',
+      _meta: healthMeta('send', { aliases: ['refill', 'prescription refill', 'refill my meds'] }),
+      description: writeDescription(
+        'Request a refill of one or more current medications from your practice (ids from ' +
+          'insync_get_refill_options). The practice receives the request; this server cannot ' +
+          'withdraw it. Check the result with insync_list_refill_requests.',
+      ),
+      annotations: WRITE,
+      inputSchema: z.object({
+        medication_ids: z
+          .array(NumericIdString)
+          .min(1)
+          .describe('Medication ids to refill, from insync_get_refill_options.'),
+        refills: z.number().int().min(1).max(99).describe('How many refills are needed.'),
+        pharmacy_name: NonEmptyString.max(100).describe('Pharmacy name.'),
+        pharmacy_phone: NonEmptyString.max(30).describe('Pharmacy phone number.'),
+        pharmacy_address: z.string().max(150).optional().describe('Pharmacy address (optional).'),
+        reason: z.string().max(1000).optional().describe('Reason for the refill (optional).'),
+        provider_id: NumericIdString.optional().describe(
+          'Who the request goes to, from insync_get_refill_options. Default: the only one offered.',
         ),
-        annotations: WRITE,
-        inputSchema: z.object({
-          medication_ids: z
-            .array(NumericIdString)
-            .min(1)
-            .describe('Medication ids to refill, from insync_get_refill_options.'),
-          refills: z.number().int().min(1).max(99).describe('How many refills are needed.'),
-          pharmacy_name: NonEmptyString.max(100).describe('Pharmacy name.'),
-          pharmacy_phone: NonEmptyString.max(30).describe('Pharmacy phone number.'),
-          pharmacy_address: z.string().max(150).optional().describe('Pharmacy address (optional).'),
-          reason: z.string().max(1000).optional().describe('Reason for the refill (optional).'),
-          provider_id: NumericIdString.optional().describe(
-            'Who the request goes to, from insync_get_refill_options. Default: the only one offered.',
-          ),
-        }),
-        async plan(args) {
-          const options = parseRefillOptions(await client.getRefillForm());
-          const meds = args.medication_ids.map((id) => {
-            const med = options.medications.find((m) => m.medicationId === id);
-            if (med === undefined) {
-              throw new McpToolError(`Medication ${id} is not on your refill list.`, {
-                hint: 'Use a medication id from insync_get_refill_options.',
-              });
-            }
-            return med;
-          });
-          const listed = options.providers.map((p) => `${p.providerId} (${p.name})`).join(', ');
-          let provider: RefillOptions['providers'][number] | undefined;
-          if (args.provider_id !== undefined) {
-            provider = options.providers.find((p) => p.providerId === args.provider_id);
-            if (provider === undefined) {
-              throw new McpToolError(`Provider ${args.provider_id} is not offered for refills.`, {
-                hint: `Offered: ${listed || 'none'}.`,
-              });
-            }
-          } else if (options.providers.length === 1) {
-            provider = options.providers[0];
-          } else if (options.providers.length === 0) {
-            throw new McpToolError('The practice offers no provider to send a refill request to.', {
-              hint: 'Ask the practice by message instead (insync_send_message).',
-            });
-          } else {
-            throw new McpToolError('Several providers can take refill requests; pick one.', {
-              hint: `Pass provider_id: ${listed}.`,
+      }),
+      async plan(args) {
+        const options = parseRefillOptions(await client.getRefillForm());
+        const meds = args.medication_ids.map((id) => {
+          const med = options.medications.find((m) => m.medicationId === id);
+          if (med === undefined) {
+            throw new McpToolError(`Medication ${id} is not on your refill list.`, {
+              hint: 'Use a medication id from insync_get_refill_options.',
             });
           }
-          const chosen = provider as RefillOptions['providers'][number];
-          const form = buildRefillForm({
-            drugNames: meds.map((m) => m.name),
-            medicationIds: meds.map((m) => m.medicationId),
-            refills: args.refills,
-            reason: args.reason ?? '',
-            pharmacyName: args.pharmacy_name,
-            pharmacyAddress: args.pharmacy_address ?? '',
-            pharmacyPhone: args.pharmacy_phone,
-            providerId: chosen.providerId,
+          return med;
+        });
+        const listed = options.providers.map((p) => `${p.providerId} (${p.name})`).join(', ');
+        let provider: RefillOptions['providers'][number] | undefined;
+        if (args.provider_id !== undefined) {
+          provider = options.providers.find((p) => p.providerId === args.provider_id);
+          if (provider === undefined) {
+            throw new McpToolError(`Provider ${args.provider_id} is not offered for refills.`, {
+              hint: `Offered: ${listed || 'none'}.`,
+            });
+          }
+        } else if (options.providers.length === 1) {
+          provider = options.providers[0];
+        } else if (options.providers.length === 0) {
+          throw new McpToolError('The practice offers no provider to send a refill request to.', {
+            hint: 'Ask the practice by message instead (insync_send_message).',
           });
-          return {
-            gate: {
-              action: 'insync.request_refill',
-              summary: `Request a refill of ${meds.map((m) => m.name).join(', ')} from ${chosen.name}`,
-              account: undefined,
-              request: {
-                method: 'POST',
-                path: 'RefillPrescription/SaveRefillRequest',
-                body: Object.fromEntries(form),
-              },
-              willSend: {
-                medications: meds.map((m) => m.name),
-                refills: args.refills,
-                to: chosen.name,
-                pharmacy: { name: args.pharmacy_name, phone: args.pharmacy_phone, address: args.pharmacy_address },
-                reason: args.reason,
-              },
+        } else {
+          throw new McpToolError('Several providers can take refill requests; pick one.', {
+            hint: `Pass provider_id: ${listed}.`,
+          });
+        }
+        const chosen = provider as RefillOptions['providers'][number];
+        const form = buildRefillForm({
+          drugNames: meds.map((m) => m.name),
+          medicationIds: meds.map((m) => m.medicationId),
+          refills: args.refills,
+          reason: args.reason ?? '',
+          pharmacyName: args.pharmacy_name,
+          pharmacyAddress: args.pharmacy_address ?? '',
+          pharmacyPhone: args.pharmacy_phone,
+          providerId: chosen.providerId,
+        });
+        return {
+          gate: {
+            action: 'insync.request_refill',
+            summary: `Request a refill of ${meds.map((m) => m.name).join(', ')} from ${chosen.name}`,
+            account: undefined,
+            request: {
+              method: 'POST',
+              path: 'RefillPrescription/SaveRefillRequest',
+              body: Object.fromEntries(form),
             },
-            state: { form, practice: options.practice, medications: meds.map((m) => m.name) },
-          };
-        },
-        async execute({ form, practice, medications }) {
-          return sendOnce(
-            async () => {
-              await client.submitForm('RefillPrescription/SaveRefillRequest', form);
-              return {
-                requested: true,
-                practice,
-                medications,
-                note: 'The portal reports success only by accepting the request. Confirm it appears ' +
-                  'with insync_list_refill_requests.',
-              };
+            willSend: {
+              medications: meds.map((m) => m.name),
+              refills: args.refills,
+              to: chosen.name,
+              pharmacy: { name: args.pharmacy_name, phone: args.pharmacy_phone, address: args.pharmacy_address },
+              reason: args.reason,
             },
-            'refill request',
-            'insync_list_refill_requests',
-          );
-        },
-        render: compactResult,
-      }),
-    ),
+          },
+          state: { form, practice: options.practice, medications: meds.map((m) => m.name) },
+        };
+      },
+      async execute({ form, practice, medications }) {
+        return sendOnce(
+          async () => {
+            await client.submitForm('RefillPrescription/SaveRefillRequest', form);
+            return {
+              requested: true,
+              practice,
+              medications,
+              note: 'The portal reports success only by accepting the request. Confirm it appears ' +
+                'with insync_list_refill_requests.',
+            };
+          },
+          'refill request',
+          'insync_list_refill_requests',
+        );
+      },
+      render: compactResult,
+    }),
   );
 }

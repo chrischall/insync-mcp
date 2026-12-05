@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FetchproxyTransport as InnerTransport } from '@chrischall/mcp-utils/fetchproxy';
-import { DEFAULT_PORT, FetchproxyTransport } from '../src/transport-fetchproxy.js';
+import { FetchproxyTransport } from '../src/transport-fetchproxy.js';
 
 interface InnerCall {
   method: string;
@@ -27,7 +27,7 @@ function makeFake(): { inner: InnerTransport; calls: InnerCall[]; factoryArgs: u
   return { inner, calls, factoryArgs: [] };
 }
 
-function make(): {
+function make(port?: number): {
   t: FetchproxyTransport;
   calls: InnerCall[];
   inner: InnerTransport;
@@ -37,6 +37,7 @@ function make(): {
   const t = new FetchproxyTransport({
     subdomain: 'pfbhintouch',
     version: '1.2.3',
+    ...(port !== undefined ? { port } : {}),
     createInner: ((opts: unknown) => {
       factoryArgs.push(opts);
       return inner;
@@ -46,10 +47,19 @@ function make(): {
 }
 
 describe('FetchproxyTransport', () => {
-  it('builds the inner transport with the fleet port, domain and subdomain', () => {
+  it('leaves the port unset by default, so @fetchproxy/server applies FETCHPROXY_WS_PORT ?? 37149', () => {
+    const { factoryArgs } = make();
+    expect((factoryArgs[0] as { port?: number }).port).toBeUndefined();
+  });
+
+  it('passes an explicit port (INSYNC_WS_PORT) through to the inner transport', () => {
+    const { factoryArgs } = make(39_801);
+    expect(factoryArgs[0]).toMatchObject({ port: 39_801 });
+  });
+
+  it('builds the inner transport with the domain and subdomain', () => {
     const { factoryArgs } = make();
     expect(factoryArgs[0]).toMatchObject({
-      port: DEFAULT_PORT,
       serverName: 'insync-mcp',
       version: '1.2.3',
       domains: ['insynchcs.com'],

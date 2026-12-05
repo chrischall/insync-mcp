@@ -31,25 +31,22 @@
 // UNVERIFIED on the wire — see docs/INSYNC-API.md.
 
 import { z } from 'zod';
-import { McpToolError, defineWrite, registerWrite } from '@chrischall/mcp-utils';
+import { defineWrite, registerWrite } from '@chrischall/mcp-utils';
 import {
   blobStoreFromEnv,
   inlineFileSchema,
   isHostedEnv,
   mimeFromFileName,
-  mintUploadSlot,
-  resolveUploadMime,
+  registerUploadSlotsTool,
   resolveUploadSource,
-  uploadSlotRequestSchema,
   type BlobStore,
   type UploadRelease,
   type UploadSource,
 } from '@chrischall/mcp-utils/export';
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { InsyncClient } from '../client.js';
-import { READ } from './_shared.js';
 import { WRITE, compactResult, sendOnce, writeDescription } from './_writes.js';
-import { healthMeta, withToolMeta } from './hints.js';
+import { healthMeta } from './hints.js';
 
 /** The image types the portal accepts. */
 export const UPLOAD_MIME_TYPES: readonly string[] = ['image/jpeg', 'image/png'];
@@ -174,176 +171,141 @@ export function registerUploadTools(
       },
     );
 
-  server.registerTool(
-    SLOT_TOOL,
-    {
-      _meta: healthMeta('other', { aliases: ['upload insurance card photo'] }),
-      description:
-        'Get signed upload URLs for insurance-card images (JPG, JPEG or PNG), for a hosted server ' +
-        'that cannot read files on your machine. PUT each file to its uploadUrl (the returned curl ' +
-        'command does it), then pass its blobKey to insync_upload_insurance_card as front_blob_key or ' +
-        'back_blob_key. Changes nothing on the portal; each URL is a short-lived credential to write ' +
-        'that one file, so share it with no one else.',
-      annotations: READ,
+  registerUploadSlotsTool(server, {
+    name: SLOT_TOOL,
+    consumers: 'insync_upload_insurance_card (as `front_blob_key` / `back_blob_key`)',
+    allowedMime: UPLOAD_MIME_TYPES,
+    maxBytes,
+    store,
+    noStoreHint:
+      'Pass front_path/back_path (a local file) or front_inline/back_inline (base64) to ' +
+      'insync_upload_insurance_card instead.',
+    _meta: healthMeta('other', { aliases: ['upload insurance card photo'] }),
+  });
+
+  registerWrite(
+    server,
+    defineWrite({
+      name: 'insync_upload_insurance_card',
+      _meta: healthMeta('send', { aliases: ['insurance card', 'upload my insurance'] }),
+      description: writeDescription(
+        'Upload a photo of your insurance card (front, back, or both) to your own InSync ' +
+          'patient profile (JPG, JPEG or PNG). Give each side exactly one of: <side>_path (a file on ' +
+          'this machine — local installs only), <side>_inline (base64, for a small image), or ' +
+          '<side>_blob_key (from insync_upload_slots, on a hosted server). This WRITES to the portal: ' +
+          'the practice sees the uploaded image and there is no delete or undo through this server, ' +
+          'so it is irreversible.',
+      ),
+      annotations: WRITE,
       inputSchema: z.object({
-        files: z
-          .array(uploadSlotRequestSchema)
-          .min(1)
-          .max(2)
-          .describe('One entry per card side to upload (at most 2): the image filename, e.g. "front.jpg".'),
+        side: z
+          .enum(['front', 'back', 'both'])
+          .describe('Which side(s) to upload: front, back, or both.'),
+        front_path: z
+          .string()
+          .optional()
+          .describe('FRONT image as a path on this machine (local installs only; refused when hosted).'),
+        front_inline: inlineFileSchema
+          .optional()
+          .describe('FRONT image as base64 {filename, contentBase64} — for a small image.'),
+        front_blob_key: z
+          .string()
+          .optional()
+          .describe('FRONT image as the blobKey from insync_upload_slots, after PUTting the file.'),
+        back_path: z
+          .string()
+          .optional()
+          .describe('BACK image as a path on this machine (local installs only; refused when hosted).'),
+        back_inline: inlineFileSchema
+          .optional()
+          .describe('BACK image as base64 {filename, contentBase64} — for a small image.'),
+        back_blob_key: z
+          .string()
+          .optional()
+          .describe('BACK image as the blobKey from insync_upload_slots, after PUTting the file.'),
       }),
-    },
-    async ({ files }) => {
-      const s = store();
-      if (s === undefined) {
-        throw new McpToolError(
-          'Upload slots need the blob store a hosted deployment provides, and this server has no blob store. ' +
-            'Pass front_path/back_path (a local file) or front_inline/back_inline (base64) to ' +
-            'insync_upload_insurance_card instead.',
+      async plan(args) {
+        const side = args.side;
+        const want = sidesFor(side);
+        // Resolve (and validate) every wanted side BEFORE anything is shown or
+        // sent. No portal request is made, and nothing is deleted: a blob is
+        // only read, so the preview call and the confirmed call each read it.
+        const front = want.front
+          ? await resolveSide('front', {
+              path: args.front_path,
+              inline: args.front_inline,
+              blobKey: args.front_blob_key,
+            })
+          : undefined;
+        const back = want.back
+          ? await resolveSide('back', {
+              path: args.back_path,
+              inline: args.back_inline,
+              blobKey: args.back_blob_key,
+            })
+          : undefined;
+        const sides = [
+          ...(front ? [{ side: 'front' as const, source: front }] : []),
+          ...(back ? [{ side: 'back' as const, source: back }] : []),
+        ];
+
+        const body = buildInsuranceForm({ front: front?.bytes, back: back?.bytes });
+        const files = sides.map(({ side: which, source }) => ({
+          side: which,
+          name: source.fileName,
+          type: source.mimeType,
+          size: source.sizeBytes,
+          source: source.origin,
+          sha256: source.sha256,
+        }));
+
+        // `plan` runs on EVERY call, so the gate is rebuilt from the current
+        // arguments and re-resolved files (each side's sha256 is in `files`). registerWrite hands the whole gate to
+        // confirmWrite: the exact bytes (request.body) AND the shown preview are
+        // bound into the token, so a file or argument that changed since the
+        // preview is refused as DRAFT_CHANGED. `willSend` keeps the base64 out
+        // of the preview the user reads, while the real body stays bound. The
+        // anti-forgery token is NOT bound — client.upload mints a fresh one for
+        // whichever session is live.
+        const label = side === 'both' ? 'front and back' : side;
+        return {
+          gate: {
+            action: 'insync.upload_insurance_card',
+            summary: `Upload your insurance card (${label}) to your InSync profile`,
+            account: undefined,
+            target: side,
+            request: { method: 'POST', path: 'PatientProfile/SaveInsuranceCardImages', body },
+            willSend: { files },
+            preview: {
+              warning:
+                'This uploads to your InSync profile; the practice can see it and this server cannot ' +
+                'remove it.',
+            },
+          },
+          state: { body, files, sides },
+        };
+      },
+      async execute({ body, files, sides }) {
+        return sendOnce(
+          async () => {
+            const result = await client.upload('PatientProfile/SaveInsuranceCardImages', body);
+            // Only now — the portal accepted — is an uploaded blob deleted. A
+            // rejection (thrown above) or an unknown outcome keeps it.
+            const blobCleanup = await releaseAll(sides);
+            return {
+              uploaded: files.map((f) => ({ side: f.side, name: f.name, size: f.size })),
+              status: result.status,
+              ...(blobCleanup ? { blob_cleanup: blobCleanup } : {}),
+              note:
+                'The image is now on your InSync profile and visible to the practice; this server ' +
+                'cannot remove it.',
+            };
+          },
+          'insurance-card upload',
+          'your InSync profile',
         );
-      }
-      for (const f of files) {
-        const mime = resolveUploadMime(f.filename, f.mimeType);
-        if (!UPLOAD_MIME_TYPES.includes(mime)) {
-          throw new McpToolError(
-            `${f.filename}: ${mime} is not accepted here (accepted: ${UPLOAD_MIME_TYPES.join(', ')}).`,
-          );
-        }
-      }
-      return compactResult({
-        slots: files.map((f) => mintUploadSlot(s, f)),
-        next:
-          'PUT each file to its uploadUrl with exactly its Content-Type (the curl does), then call ' +
-          'insync_upload_insurance_card with front_blob_key / back_blob_key set to the blobKey values. ' +
-          'The uploaded copy is deleted once the portal accepts it.',
-      });
-    },
-  );
-
-  withToolMeta(server, healthMeta('send', { aliases: ['insurance card', 'upload my insurance'] }), () =>
-    registerWrite(
-      server,
-      defineWrite({
-        name: 'insync_upload_insurance_card',
-        description: writeDescription(
-          'Upload a photo of your insurance card (front, back, or both) to your own InSync ' +
-            'patient profile (JPG, JPEG or PNG). Give each side exactly one of: <side>_path (a file on ' +
-            'this machine — local installs only), <side>_inline (base64, for a small image), or ' +
-            '<side>_blob_key (from insync_upload_slots, on a hosted server). This WRITES to the portal: ' +
-            'the practice sees the uploaded image and there is no delete or undo through this server, ' +
-            'so it is irreversible.',
-        ),
-        annotations: WRITE,
-        inputSchema: z.object({
-          side: z
-            .enum(['front', 'back', 'both'])
-            .describe('Which side(s) to upload: front, back, or both.'),
-          front_path: z
-            .string()
-            .optional()
-            .describe('FRONT image as a path on this machine (local installs only; refused when hosted).'),
-          front_inline: inlineFileSchema
-            .optional()
-            .describe('FRONT image as base64 {filename, contentBase64} — for a small image.'),
-          front_blob_key: z
-            .string()
-            .optional()
-            .describe('FRONT image as the blobKey from insync_upload_slots, after PUTting the file.'),
-          back_path: z
-            .string()
-            .optional()
-            .describe('BACK image as a path on this machine (local installs only; refused when hosted).'),
-          back_inline: inlineFileSchema
-            .optional()
-            .describe('BACK image as base64 {filename, contentBase64} — for a small image.'),
-          back_blob_key: z
-            .string()
-            .optional()
-            .describe('BACK image as the blobKey from insync_upload_slots, after PUTting the file.'),
-        }),
-        async plan(args) {
-          const side = args.side;
-          const want = sidesFor(side);
-          // Resolve (and validate) every wanted side BEFORE anything is shown or
-          // sent. No portal request is made, and nothing is deleted: a blob is
-          // only read, so the preview call and the confirmed call each read it.
-          const front = want.front
-            ? await resolveSide('front', {
-                path: args.front_path,
-                inline: args.front_inline,
-                blobKey: args.front_blob_key,
-              })
-            : undefined;
-          const back = want.back
-            ? await resolveSide('back', {
-                path: args.back_path,
-                inline: args.back_inline,
-                blobKey: args.back_blob_key,
-              })
-            : undefined;
-          const sides = [
-            ...(front ? [{ side: 'front' as const, source: front }] : []),
-            ...(back ? [{ side: 'back' as const, source: back }] : []),
-          ];
-
-          const body = buildInsuranceForm({ front: front?.bytes, back: back?.bytes });
-          const files = sides.map(({ side: which, source }) => ({
-            side: which,
-            name: source.fileName,
-            type: source.mimeType,
-            size: source.sizeBytes,
-            source: source.origin,
-            sha256: source.sha256,
-          }));
-
-          // `plan` runs on EVERY call, so the gate is rebuilt from the current
-          // arguments and re-resolved files (each side's sha256 is in `files`). registerWrite hands the whole gate to
-          // confirmWrite: the exact bytes (request.body) AND the shown preview are
-          // bound into the token, so a file or argument that changed since the
-          // preview is refused as DRAFT_CHANGED. `willSend` keeps the base64 out
-          // of the preview the user reads, while the real body stays bound. The
-          // anti-forgery token is NOT bound — client.upload mints a fresh one for
-          // whichever session is live.
-          const label = side === 'both' ? 'front and back' : side;
-          return {
-            gate: {
-              action: 'insync.upload_insurance_card',
-              summary: `Upload your insurance card (${label}) to your InSync profile`,
-              account: undefined,
-              target: side,
-              request: { method: 'POST', path: 'PatientProfile/SaveInsuranceCardImages', body },
-              willSend: { files },
-              preview: {
-                warning:
-                  'This uploads to your InSync profile; the practice can see it and this server cannot ' +
-                  'remove it.',
-              },
-            },
-            state: { body, files, sides },
-          };
-        },
-        async execute({ body, files, sides }) {
-          return sendOnce(
-            async () => {
-              const result = await client.upload('PatientProfile/SaveInsuranceCardImages', body);
-              // Only now — the portal accepted — is an uploaded blob deleted. A
-              // rejection (thrown above) or an unknown outcome keeps it.
-              const blobCleanup = await releaseAll(sides);
-              return {
-                uploaded: files.map((f) => ({ side: f.side, name: f.name, size: f.size })),
-                status: result.status,
-                ...(blobCleanup ? { blob_cleanup: blobCleanup } : {}),
-                note:
-                  'The image is now on your InSync profile and visible to the practice; this server ' +
-                  'cannot remove it.',
-              };
-            },
-            'insurance-card upload',
-            'your InSync profile',
-          );
-        },
-        render: compactResult,
-      }),
-    ),
+      },
+      render: compactResult,
+    }),
   );
 }

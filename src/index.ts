@@ -15,6 +15,7 @@
 // and never emitted.
 
 import { loadDotenvSafely, readEnvVar, readPortEnv, requireEnvVar, runMcp } from '@chrischall/mcp-utils';
+import { FETCHPROXY_DEFAULT_PORT } from '@chrischall/mcp-utils/fetchproxy';
 import { InsyncClient, type TransportMode } from './client.js';
 import { makeDownloadIO } from './download-io.js';
 import { SecretScrubber } from './secrets.js';
@@ -30,7 +31,7 @@ import { registerUploadTools } from './tools/uploads.js';
 import { registerComposeTools } from './tools/compose.js';
 import { registerRefillTools } from './tools/refills.js';
 import { registerSchedulingTools } from './tools/scheduling.js';
-import { DEFAULT_PORT, FetchproxyTransport } from './transport-fetchproxy.js';
+import { FetchproxyTransport } from './transport-fetchproxy.js';
 import { ServerTransport } from './transport-server.js';
 import { parsePortal, type InsyncTransport } from './transport.js';
 import { VERSION } from './version.js';
@@ -60,7 +61,11 @@ const mode: TransportMode =
 
 const { subdomain, host } = parsePortal(portalRaw);
 const scrubber = new SecretScrubber();
-const port = readPortEnv('INSYNC_WS_PORT', DEFAULT_PORT);
+// INSYNC_WS_PORT, or undefined so @fetchproxy/server applies its own
+// `FETCHPROXY_WS_PORT ?? 37149` default. Never a 37149 fallback here: that
+// would silently defeat FETCHPROXY_WS_PORT.
+const port = readPortEnv('INSYNC_WS_PORT');
+const shownPort = port ?? readPortEnv('FETCHPROXY_WS_PORT', FETCHPROXY_DEFAULT_PORT);
 
 let transport: InsyncTransport;
 let bridge: FetchproxyTransport | undefined;
@@ -68,7 +73,7 @@ let bridge: FetchproxyTransport | undefined;
 if (mode === 'server') {
   transport = new ServerTransport({ portal: portalRaw, username, password, scrubber });
 } else {
-  bridge = new FetchproxyTransport({ subdomain, version: VERSION });
+  bridge = new FetchproxyTransport({ subdomain, version: VERSION, port });
   transport = bridge;
   await bridge.start();
 }
@@ -83,7 +88,7 @@ await runMcp({
     mode === 'server'
       ? `[insync-mcp] v${VERSION} — bridge-less sign-in to ${host} as the configured account. ` +
         'No browser required. This project was developed and is maintained by AI. Use at your own discretion.'
-      : `[insync-mcp] v${VERSION} — InSync via @fetchproxy/server on 127.0.0.1:${port}. ` +
+      : `[insync-mcp] v${VERSION} — InSync via @fetchproxy/server on 127.0.0.1:${shownPort}. ` +
         `Requests relay through your signed-in ${host} tab; the session cookie is never read. ` +
         'This project was developed and is maintained by AI. Use at your own discretion.',
   deps: client,
