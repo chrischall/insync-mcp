@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.1](https://github.com/chrischall/insync-mcp/compare/v0.5.0...v0.5.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#36](https://github.com/chrischall/insync-mcp/issues/36)) ([3c34d04](https://github.com/chrischall/insync-mcp/commit/3c34d0476301f4fb7950e6e52761959f23c4434f))
+* **deps:** bump the production-dependencies group with 2 updates ([#28](https://github.com/chrischall/insync-mcp/issues/28)) ([6f019ee](https://github.com/chrischall/insync-mcp/commit/6f019eea1f99421d4c88a7d380e58bd7ddf63cdc))
+* **deps:** bump the production-dependencies group with 3 updates ([#30](https://github.com/chrischall/insync-mcp/issues/30)) ([966bdb3](https://github.com/chrischall/insync-mcp/commit/966bdb3c9a649438461294fdb4f8fef64e09e6e2))
+* **deps:** bump the security group across 1 directory with 2 updates ([#33](https://github.com/chrischall/insync-mcp/issues/33)) ([ce6718b](https://github.com/chrischall/insync-mcp/commit/ce6718b0655aaa6919c3d45101eb4d1eb82e06cb))
+
 ## [0.5.0](https://github.com/chrischall/insync-mcp/compare/v0.4.0...v0.5.0) (2026-11-11)
 
 
