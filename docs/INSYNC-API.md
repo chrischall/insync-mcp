@@ -64,6 +64,15 @@ currentAppointment.Appointment[].ExpectedCopay # -> expectedCopay
 currentAppointment.Appointment[].STime{...}  # tick/minute noise — dropped
 ```
 
+No date filter is known on these two lists. The tool's `start`/`end` range is
+applied here: it walks pages of 100 (at most 10 per list) in the sort order above
+and stops at the first page that ends beyond the range. Without `when`, past is
+read for ranges starting by tomorrow and upcoming for ranges ending from
+yesterday on, because the caller's day can be one off the server's. Visits with
+no date are counted only on the pages read: when a list was not read to its end
+the count is "at least N" (`range.undatedIsMinimum`). `VisitID` arrives as a
+number or a string.
+
 ### Appointment calendar — `insync_get_appointment_calendar`
 
 `POST PatientScheduler/MonthlyAppointments` — `{ "FromDate": "MM/DD/YYYY",

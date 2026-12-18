@@ -56,7 +56,7 @@
     },
     {
       "name": "insync_list_appointments",
-      "description": "Upcoming or past appointments/visits with date, time, provider, facility, visit type, status and expected copay."
+      "description": "Upcoming or past appointments/visits, or those in a date range, with date, time, provider, facility, visit type, status and expected copay."
     },
     {
       "name": "insync_get_appointment_calendar",

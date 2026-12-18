@@ -79,7 +79,8 @@ export function registerDocumentTools(server: McpServer, client: InsyncClient): 
       description:
         'List patient intake / consent forms the practice has sent. "pending" (the default) is ' +
         'what still needs completing; "all" includes submitted ones. Form names are shown; the ' +
-        'form markup and the login credentials the portal embeds are never returned.',
+        'form markup and the login credentials the portal embeds are never returned. The portal records when ' +
+        'a form was sent, not a due date, so there is no date range.',
       annotations: READ,
       _meta: healthMeta('whats-due', {
         canonical: true,
