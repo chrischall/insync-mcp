@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/chrischall/insync-mcp/compare/v0.5.0...v0.6.0) (2026-12-18)
+
+
+### Features
+
+* **appointments:** list visits in a date range ([#41](https://github.com/chrischall/insync-mcp/issues/41)) ([13077cc](https://github.com/chrischall/insync-mcp/commit/13077ccc1eedd95124ecccaf9e742fc60f6146ed))
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#36](https://github.com/chrischall/insync-mcp/issues/36)) ([3c34d04](https://github.com/chrischall/insync-mcp/commit/3c34d0476301f4fb7950e6e52761959f23c4434f))
+* **deps:** bump @modelcontextprotocol/server from 2.4.0 to 2.5.0 in the production-dependencies group across 1 directory ([#40](https://github.com/chrischall/insync-mcp/issues/40)) ([9b7cd56](https://github.com/chrischall/insync-mcp/commit/9b7cd5699835fc9b3d6c993acf65f27e57203479))
+* **deps:** bump css-what ([#38](https://github.com/chrischall/insync-mcp/issues/38)) ([54ac919](https://github.com/chrischall/insync-mcp/commit/54ac9193a5a0bf1819c6a72b083581fde24cb1d6))
+* **deps:** bump the production-dependencies group with 2 updates ([#28](https://github.com/chrischall/insync-mcp/issues/28)) ([6f019ee](https://github.com/chrischall/insync-mcp/commit/6f019eea1f99421d4c88a7d380e58bd7ddf63cdc))
+* **deps:** bump the production-dependencies group with 2 updates ([#37](https://github.com/chrischall/insync-mcp/issues/37)) ([85c005e](https://github.com/chrischall/insync-mcp/commit/85c005ea37dc7c5367b9b6d6ef7cf9b6e6cd3866))
+* **deps:** bump the production-dependencies group with 3 updates ([#30](https://github.com/chrischall/insync-mcp/issues/30)) ([966bdb3](https://github.com/chrischall/insync-mcp/commit/966bdb3c9a649438461294fdb4f8fef64e09e6e2))
+* **deps:** bump the security group across 1 directory with 2 updates ([#33](https://github.com/chrischall/insync-mcp/issues/33)) ([ce6718b](https://github.com/chrischall/insync-mcp/commit/ce6718b0655aaa6919c3d45101eb4d1eb82e06cb))
+
 ## [0.5.0](https://github.com/chrischall/insync-mcp/compare/v0.4.0...v0.5.0) (2026-11-11)
 
 
