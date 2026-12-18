@@ -194,6 +194,14 @@ take `view: "brief"`, one line per item, `title — <ISO date | no date> —
 <status>`, inside the untrusted-data envelope. The other `view` values are
 unchanged.
 
+`insync_list_appointments` also takes a date range: `start` and `end`, optional
+inclusive `YYYY-MM-DD` days, in every view. The portal's appointment lists have
+no date filter, so the server reads the past and upcoming lists as the range
+needs and keeps the visits inside it, oldest first; visits with no date are
+counted in a note. The other two answer for now, whatever the day: unread
+messages, and every form still to complete, because the portal gives a form a
+sent date and no due date.
+
 ## How it works
 
 The portal is ASP.NET MVC. A signed-out session is never a `401`: it is the login

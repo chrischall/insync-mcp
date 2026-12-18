@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createTestHarness,
+  expectCanonicalReadContract,
   expectMintHintContract,
   listRegisteredTools,
   mintHintReport,
@@ -57,7 +58,21 @@ const EXPECTED_BY_INTENT: Record<string, string[]> = {
   other: ['insync_download_attachment', 'insync_download_document', 'insync_upload_slots'],
 };
 
-const CANONICAL = ['insync_list_appointments', 'insync_list_forms', 'insync_list_messages'];
+/**
+ * Each canonical read's recorded date decision. `ranged` answers for the days
+ * asked; `standing` answers with everything open or unread, whatever the days.
+ */
+const DECISIONS = {
+  // Every visit has a date.
+  insync_list_appointments: 'ranged',
+  // The portal gives a form the date it was SENT and no due date, so a range
+  // would hide forms that are still owed.
+  insync_list_forms: 'standing',
+  // "What's new" means the unread (or latest) messages.
+  insync_list_messages: 'standing',
+} as const;
+
+const CANONICAL = Object.keys(DECISIONS).sort();
 
 const BRIEF_LINE = /^.+ — (?:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?|no date) — [a-z][a-z ]*$/;
 
@@ -100,6 +115,13 @@ describe('_meta.mint on tools/list', () => {
     for (const t of await served()) {
       expect((t._meta?.mint as { subject?: string } | undefined)?.subject, t.name).toBeUndefined();
     }
+  });
+
+  it('records a date decision for every canonical read, and the hints match it', async () => {
+    const tools = await served();
+    expectCanonicalReadContract(tools, DECISIONS);
+    const hint = tools.find((t) => t.name === 'insync_list_appointments')!._meta?.mint;
+    expect(hint).toMatchObject({ when: { start: 'start', end: 'end' } });
   });
 
   it('each canonical read offers view "brief"', async () => {
