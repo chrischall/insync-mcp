@@ -53,6 +53,17 @@ env:
     help: >-
       server or fetchproxy. Default: server when the username and password are
       both set, otherwise fetchproxy (relays through your signed-in portal tab).
+  - name: INSYNC_SESSION_CACHE
+    required: false
+    help: >-
+      Set to false to keep the sign-in in memory only, so every process start
+      signs in again. Default on: the session is saved under the data dir,
+      bound to the credentials that made it, and never holds the password.
+  - name: INSYNC_SESSION_FILE
+    required: false
+    help: >-
+      Absolute path for the saved sign-in. Defaults to
+      $MCP_DATA_DIR/.insync-mcp/session.json.
   - name: INSYNC_WS_PORT
     required: false
     help: >-
@@ -123,8 +134,9 @@ state:
     persistence the bridge re-mints that identity on every cold start, so the
     pairing with the user's browser extension is lost and they must approve a new
     pair code each time — on a scale-to-zero machine, repeatedly. The default
-    credential path holds its session cookie jar in memory and writes nothing, so
-    it does not depend on this.
+    credential path saves its sign-in here too (INSYNC_SESSION_CACHE), so a cold
+    start reuses the session instead of posting the password again; without the
+    data dir it still works, signing in on every start.
 
 # No `egress` block: the host is per-practice (INSYNC_PORTAL, an
 # *.insynchcs.com subdomain chosen by the connector user), so there is no single

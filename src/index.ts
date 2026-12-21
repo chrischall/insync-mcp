@@ -19,6 +19,7 @@ import { FETCHPROXY_DEFAULT_PORT } from '@chrischall/mcp-utils/fetchproxy';
 import { InsyncClient, type TransportMode } from './client.js';
 import { makeDownloadIO } from './download-io.js';
 import { SecretScrubber } from './secrets.js';
+import { createSessionCache } from './session-cache.js';
 import { registerAppointmentTools } from './tools/appointments.js';
 import { registerClinicalTools } from './tools/clinical.js';
 import { registerDashboardTools } from './tools/dashboard.js';
@@ -71,7 +72,14 @@ let transport: InsyncTransport;
 let bridge: FetchproxyTransport | undefined;
 
 if (mode === 'server') {
-  transport = new ServerTransport({ portal: portalRaw, username, password, scrubber });
+  transport = new ServerTransport({
+    portal: portalRaw,
+    username,
+    password,
+    scrubber,
+    // Keeps the sign-in across restarts; INSYNC_SESSION_CACHE=false turns it off.
+    persistence: createSessionCache({ portal: portalRaw, username, password }),
+  });
 } else {
   bridge = new FetchproxyTransport({ subdomain, version: VERSION, port });
   transport = bridge;

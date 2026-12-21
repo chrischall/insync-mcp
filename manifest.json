@@ -37,6 +37,8 @@
         "INSYNC_USERNAME": "${user_config.insync_username}",
         "INSYNC_PASSWORD": "${user_config.insync_password}",
         "INSYNC_TRANSPORT": "${user_config.insync_transport}",
+        "INSYNC_SESSION_CACHE": "${user_config.insync_session_cache}",
+        "INSYNC_SESSION_FILE": "${user_config.insync_session_file}",
         "INSYNC_WS_PORT": "${user_config.insync_ws_port}",
         "INSYNC_OUTPUT_DIR": "${user_config.insync_output_dir}",
         "INSYNC_INLINE_DOWNLOADS": "${user_config.insync_inline_downloads}",
@@ -179,6 +181,18 @@
       "type": "string",
       "title": "Transport (advanced)",
       "description": "server or fetchproxy. Default: server when username and password are both set, otherwise fetchproxy.",
+      "required": false
+    },
+    "insync_session_cache": {
+      "type": "string",
+      "title": "Session cache (optional)",
+      "description": "Set to false to keep the sign-in in memory only and sign in again on every process start. Defaults to enabled.",
+      "required": false
+    },
+    "insync_session_file": {
+      "type": "string",
+      "title": "Session cache file (optional)",
+      "description": "Absolute path for the saved sign-in. Defaults to $MCP_DATA_DIR/.insync-mcp/session.json (else under $HOME).",
       "required": false
     },
     "insync_ws_port": {
