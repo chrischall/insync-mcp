@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/chrischall/insync-mcp/compare/v0.6.0...v0.6.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **auth:** keep the sign-in across restarts instead of signing in each time ([#42](https://github.com/chrischall/insync-mcp/issues/42)) ([f5da6a8](https://github.com/chrischall/insync-mcp/commit/f5da6a82758795d7d9b2d79c4bc2455391d99779))
+
 ## [0.6.0](https://github.com/chrischall/insync-mcp/compare/v0.5.0...v0.6.0) (2026-12-18)
 
 
