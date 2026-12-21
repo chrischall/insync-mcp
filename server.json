@@ -42,6 +42,18 @@
           "format": "string"
         },
         {
+          "name": "INSYNC_SESSION_CACHE",
+          "description": "Set to false to keep the sign-in in memory only and sign in again on every process start. Defaults to enabled.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "INSYNC_SESSION_FILE",
+          "description": "Absolute path for the saved sign-in. Defaults to $MCP_DATA_DIR/.insync-mcp/session.json (else under $HOME).",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
           "name": "INSYNC_WS_PORT",
           "description": "Override the fetchproxy WebSocket port (default 37149).",
           "isRequired": false,

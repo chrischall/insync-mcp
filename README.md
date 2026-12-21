@@ -59,8 +59,9 @@ extension — which is what makes hosting possible. The password login was
 **live-verified on 2026-10-28** against the owner's practice: a single POST to
 `Login/userLogin`, no MFA, no device challenge. A rejected sign-in is **never
 retried automatically**, because the portal counts failed attempts toward an
-account lockout. The cookie jar lives in memory for the life of the process;
-nothing is written to disk.
+account lockout. The session cookies are saved (0600, under `MCP_DATA_DIR` or
+`HOME`) so a restart reuses them instead of signing in again; the password is
+never written. `INSYNC_SESSION_CACHE=false` keeps them in memory only.
 
 **Browser bridge** relays requests through your own signed-in portal tab via the
 [fetchproxy](https://github.com/chrischall/fetchproxy) bridge and the ContextMint
@@ -165,6 +166,8 @@ prints a pair code to approve once in the extension popup.
 | `INSYNC_PORTAL` | yes | — | Your practice portal, scheme + host only (`https://<practice>intouch.insynchcs.com`), no path. The portal is per-practice, so a wrong host reads a different practice. |
 | `INSYNC_USERNAME` | bridge-less only | — | Portal username. Set with the password to sign in server-side. |
 | `INSYNC_PASSWORD` | bridge-less only | — | Portal password. Never retried on rejection (lockout risk). |
+| `INSYNC_SESSION_CACHE` | no | on | `false` keeps the server-side sign-in in memory only. On: the session is saved so a restart does not sign in again. |
+| `INSYNC_SESSION_FILE` | no | `$MCP_DATA_DIR/.insync-mcp/session.json`, else under `$HOME` | Where that session is saved: written 0600, bound to the username, password and portal, never holding the password. |
 | `INSYNC_TRANSPORT` | no | auto | `server` or `fetchproxy`. Default: `server` when both credentials are set, else `fetchproxy`. |
 | `INSYNC_WS_PORT` | no | `37149` | fetchproxy concentrator port. The whole fleet shares it; override only when hosting. |
 | `INSYNC_OUTPUT_DIR` | no | `~/Downloads`, `~/Documents` | Where downloaded files are written (a path-delimiter list; `~` expands). A per-call `dest` must resolve inside one of these. |

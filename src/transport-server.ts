@@ -17,9 +17,15 @@
 // manager caches.
 
 import { CookieJar, McpToolError } from '@chrischall/mcp-utils';
-import { createCookieSessionManager, type CookieSessionManager } from '@chrischall/mcp-utils/session';
+import {
+  createCookieSessionManager,
+  type CookieSessionManager,
+  type PersistedCookieSession,
+  type SyncStatePersistence,
+} from '@chrischall/mcp-utils/session';
 import { isSignedOut } from './client.js';
 import { SecretScrubber } from './secrets.js';
+import { reportCacheWriteFailure, type StoredSession } from './session-cache.js';
 import {
   formBody,
   NotAcceptedError,
@@ -57,6 +63,11 @@ export interface ServerTransportOptions {
   scrubber: SecretScrubber;
   /** Injectable for tests; the real `fetch` otherwise. */
   fetchImpl?: typeof fetch;
+  /**
+   * Where the session is kept between restarts (`createSessionCache`), or
+   * `null`/absent to keep it in memory only.
+   */
+  persistence?: SyncStatePersistence<PersistedCookieSession<StoredSession>> | null;
 }
 
 function readS3(data: Record<string, unknown>): S3Config {
@@ -71,6 +82,32 @@ function readS3(data: Record<string, unknown>): S3Config {
     bucketName: str('S3BucketName'),
     regionEndpoint: str('S3RegionEndpoint'),
     practiceFolderName: str('S3PracticeFolderName'),
+  };
+}
+
+/**
+ * Map the live session (a `CookieJar` and the S3 config) to the stored form
+ * (the jar's `Cookie` header and the S3 on/off flag; see `StoredSession`).
+ */
+function persistenceView(
+  cache: SyncStatePersistence<PersistedCookieSession<StoredSession>> | null,
+): SyncStatePersistence<PersistedCookieSession<InsyncSession>> | undefined {
+  if (cache === null) return undefined;
+  return {
+    load: () => {
+      const rec = cache.load();
+      if (rec === null) return null;
+      return {
+        session: { jar: CookieJar.fromHeader(rec.session.cookieHeader), s3: { enabled: rec.session.s3Enabled } },
+        sessionAt: rec.sessionAt,
+      };
+    },
+    save: (rec) =>
+      cache.save({
+        session: { cookieHeader: rec.session.jar.header(), s3Enabled: rec.session.s3.enabled },
+        sessionAt: rec.sessionAt,
+      }),
+    clear: () => cache.clear(),
   };
 }
 
@@ -90,6 +127,11 @@ export class ServerTransport implements InsyncTransport {
       login: () => this.login(),
       isExpired: (res) => isSignedOut(res),
       isPermanentError: (err) => err instanceof PermanentTransportError,
+      // A restored session is used until the portal answers signed out; the
+      // manager then drops the file before signing in again, so a dead session
+      // is never read back, and a rejected sign-in leaves nothing on disk.
+      persistence: persistenceView(opts.persistence ?? null),
+      onPersistError: reportCacheWriteFailure,
     });
   }
 
