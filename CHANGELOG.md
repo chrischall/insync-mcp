@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.2](https://github.com/chrischall/insync-mcp/compare/v0.6.1...v0.6.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#46](https://github.com/chrischall/insync-mcp/issues/46)) ([5ee3f36](https://github.com/chrischall/insync-mcp/commit/5ee3f365d194852112603b9991081bfe31c7288d))
+* **deps:** bump the MCP SDK to 2.6.0 ([#48](https://github.com/chrischall/insync-mcp/issues/48)) ([32c749e](https://github.com/chrischall/insync-mcp/commit/32c749e89c030733831e2ee4db178f4dc0aff8d9))
+
 ## [0.6.1](https://github.com/chrischall/insync-mcp/compare/v0.6.0...v0.6.1) (2026-12-21)
 
 
