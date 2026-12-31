@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.3](https://github.com/chrischall/insync-mcp/compare/v0.6.2...v0.6.3) (2026-12-31)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.2 and fetchproxy to 3.10.1 ([#52](https://github.com/chrischall/insync-mcp/issues/52)) ([683dd7e](https://github.com/chrischall/insync-mcp/commit/683dd7e8f2397b836547f6ff565b78d029bf316d))
+* **deps:** bump node-html-parser from 9.0.22 to 9.0.23 in the production-dependencies group ([#50](https://github.com/chrischall/insync-mcp/issues/50)) ([5f10436](https://github.com/chrischall/insync-mcp/commit/5f1043691adcb28d9142ca5a619acbf6b2c15d44))
+
 ## [0.6.2](https://github.com/chrischall/insync-mcp/compare/v0.6.1...v0.6.2) (2026-12-23)
 
 
